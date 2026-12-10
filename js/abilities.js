@@ -201,9 +201,9 @@ var ability_dict = {
 	},
 	avenger: {
 		name: "Invocar Vingador",
-		description: "Quando essa carta é removida do campo de batalha, ela invoca uma nova poderosa Carta de Unidade para tomar seu lugar.",
-		removed: async (card) => {
-			sfx.play("hability_avenger");
+		description: "Quando essa carta é enviada do campo de batalha para o descarte, ela invoca uma nova poderosa Carta de Unidade para tomar seu lugar.",
+		discarded: async (card) => {
+			sfx.play("hability_avenger_cow");
 			let bdf = new Card(card_dict[14], card.holder);
 			bdf.removed.push(() => setTimeout(() => {
 				if (bdf.holder.grave.cards.includes(bdf)) bdf.holder.grave.removeCard(bdf);
@@ -214,9 +214,9 @@ var ability_dict = {
 	},
 	avenger_kambi: {
 		name: "Invocar Vingador",
-		description: "Quando essa carta é removida do campo de batalha, ela invoca uma nova poderosa Carta de Unidade para tomar seu lugar.",
-		removed: async card => {
-			sfx.play("hability_avenger");
+		description: "Quando essa carta é enviada do campo de batalha para o descarte, ela invoca uma nova poderosa Carta de Unidade para tomar seu lugar.",
+		discarded: async card => {
+			sfx.play("hability_avenger_kambi");
 			let bdf = new Card(card_dict[214], card.holder);
 			bdf.removed.push(() => setTimeout(() => {
 				if (bdf.holder.grave.cards.includes(bdf)) bdf.holder.grave.removeCard(bdf);

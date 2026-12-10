@@ -3,7 +3,7 @@
 
 
 const sfx = {
-	files: new Set(["buy_card", "buy_hero", "card_carousel_common", "card_carousel_hero", "card_close", "card_hero", "card_ranged", "card_siege", "change_card_carousel", "change_card_deck_add", "change_card_deck_remove", "change_leader", "coin_first", "coin_second", "game_end_defeat", "game_end_victory", "hability_avenger", "hability_bond", "hability_clear", "hability_decoy", "hability_fog", "hability_frost", "hability_horn", "hability_leader", "hability_mardroeme", "hability_medic", "hability_morale", "hability_muster", "hability_rain", "hability_scorch", "hability_spy", "open_board", "select_card", "select_carousel", "turn_defeat", "turn_end", "turn_first_turn", "turn_opponent", "turn_player", "turn_victory"]),
+	files: new Set(["buy_card", "buy_hero", "card_carousel_common", "card_carousel_hero", "card_close", "card_hero", "card_ranged", "card_siege", "change_card_carousel", "change_card_deck_add", "change_card_deck_remove", "change_leader", "coin_first", "coin_second", "game_end_defeat", "game_end_victory", "hability_avenger_cow", "hability_avenger_kambi", "turn_draw", "game_end_draw", "hability_bond", "hability_clear", "hability_decoy", "hability_fog", "hability_frost", "hability_horn", "hability_leader", "hability_mardroeme", "hability_medic", "hability_morale", "hability_muster", "hability_rain", "hability_scorch", "hability_spy", "open_board", "select_card", "select_carousel", "turn_defeat", "turn_end", "turn_first_turn", "turn_opponent", "turn_player", "turn_victory"]),
 	active: new Set(),
 	play(name) {
 		if (!this.files.has(name)) return;
@@ -1660,6 +1660,8 @@ class Board {
 		}
 		await translateTo(card, source, dest, duration ?? (dest instanceof Weather ? 600 : 499), target);
 		await dest.addCard(source ? source.removeCard(card) : card);
+		if (dest instanceof Grave && source instanceof Row && !game.finished)
+			for (const effect of card.discarded) await effect(card);
 	}
 	
 	// Sends and translates a card from the source to a row name associated with the passed player
@@ -1857,7 +1859,10 @@ class Game {
 		player_op.endRound(dif < 0);
 		this.finished = player_me.health === 0 || player_op.health === 0;
 		
-		await ui.notification(dif > 0 ? "win-round" : dif < 0 ? "lose-round" : "draw-round");
+		const matchDraw = player_me.health === 0 && player_op.health === 0;
+		if (dif !== 0) await ui.notification(dif > 0 ? "win-round" : "lose-round");
+		else if (this.roundCount === 1 || matchDraw)
+			await ui.notification("draw-round", matchDraw ? 1000 : 2800);
 		await this.runEffects(this.roundEnd);
 		await Promise.all([
 			...board.row.map(row => row.clear(this.finished)),
@@ -1893,6 +1898,7 @@ class Game {
 			endScreen.children[0].classList.add("end-lose");
 		}
 		
+		if (endScreen.children[0].classList.contains("end-draw")) sfx.play("game_end_draw");
 		if (endScreen.children[0].classList.contains("end-win")) sfx.play("game_end_victory");
 		if (endScreen.children[0].classList.contains("end-lose")) sfx.play("game_end_defeat");
 		fadeIn(endScreen, 300);
@@ -1941,6 +1947,7 @@ class Card {
 		this.filename = card_data.filename;
 		this.placed = [];
 		this.removed = [];
+		this.discarded = [];
 		this.activated = [];
 		this.holder = player;
 		
@@ -1954,6 +1961,7 @@ class Card {
 				let ab = ability_dict[x];
 				if ("placed" in ab) this.placed.push(ab.placed);
 				if ("removed" in ab) this.removed.push(ab.removed);
+				if ("discarded" in ab) this.discarded.push(ab.discarded);
 				if ("activated" in ab) this.activated.push(ab.activated);
 			}
 		}
@@ -2321,16 +2329,16 @@ class UI {
 	}
 	
 	// Displayed a timed notification to the client
-	notification(name){
+	notification(name, duration = 2800){
 		const show = async () => {
 			this.notif_elem.children[0].id = "notif-" + name;
 			const map={"me-coin":"coin_first","op-coin":"coin_second",
 				"me-turn":"turn_player","op-turn":"turn_opponent","me-pass":"turn_end","op-pass":"turn_end",
-				"win-round":"turn_victory","lose-round":"turn_defeat"};
+				"win-round":"turn_victory","lose-round":"turn_defeat","draw-round":"turn_draw"};
 			if (map[name]) sfx.play(map[name]);
 			if (name === "round-start" && game.roundCount === 1) sfx.play("turn_first_turn");
 			await fadeIn(this.notif_elem, 200);
-			await sleep(2400);
+			await sleep(Math.max(0,duration - 400));
 			await fadeOut(this.notif_elem, 200);
 		};
 		// One banner owns the shared element until its fade-out finishes.
