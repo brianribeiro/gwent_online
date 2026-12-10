@@ -408,7 +408,7 @@ var ability_dict = {
 	francesca_daisy: {
 		description: "Compre uma carta extra no começo da batalha.",
 		placed: card => game.gameStart.push( async () => {
-			await card.holder.deck.drawMany(card.holder.hand, 1, {instant: card.holder === player_op});
+			await card.holder.deck.drawMany(card.holder.hand, 1, {instant: card.holder === player_op, silent: game.roundCount === 0});
 			return true;
 		})
 	},

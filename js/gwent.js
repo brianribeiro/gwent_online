@@ -1761,8 +1761,8 @@ class Game {
 		ui.toggleMusic_elem.classList.remove("music-customization");
 		this.initPlayers(player_me, player_op);
 		await Promise.all([
-			player_me.deck.drawMany(player_me.hand, 10),
-			player_op.deck.drawMany(player_op.hand, 10, {instant: true})
+			player_me.deck.drawMany(player_me.hand, 10, {silent: true}),
+			player_op.deck.drawMany(player_op.hand, 10, {instant: true, silent: true})
 		]);
 		if (this.cancellingLeader)
 			await ui.abilityPreview(this.cancellingLeader);
@@ -2327,7 +2327,7 @@ class UI {
 			const map={"me-coin":"coin_first","op-coin":"coin_second",
 				"me-turn":"turn_player","op-turn":"turn_opponent","me-pass":"turn_end","op-pass":"turn_end",
 				"win-round":"turn_victory","lose-round":"turn_defeat"};
-			if (map[name] && (name !== "lose-round" || !game.finished)) sfx.play(map[name]);
+			if (map[name]) sfx.play(map[name]);
 			if (name === "round-start" && game.roundCount === 1) sfx.play("turn_first_turn");
 			await fadeIn(this.notif_elem, 200);
 			await sleep(2400);
@@ -2665,7 +2665,7 @@ class DeckMaker {
 		this.faction = "realms";
 		this.setFaction(this.faction, true);
 		
-		let start_deck = JSON.parse(premade_deck[0]);
+		let start_deck = clonePremadeDeck(0);
 		start_deck.cards = start_deck.cards.map(c => ({index: c[0], count: c[1]}) );
 		this.setLeader(start_deck.leader);
 		this.makeBank(this.faction, start_deck.cards);
@@ -2888,7 +2888,7 @@ class DeckMaker {
 			cards: this.deck.filter(x => x.count > 0)
 		};
 		
-		let op_deck = JSON.parse( premade_deck[randomInt(premade_deck.length)] );
+		let op_deck = clonePremadeDeck(randomInt(premade_deck.length));
 		op_deck.cards = op_deck.cards.map(c => ({index:c[0], count:c[1]}) );
 		op_deck.leader = card_dict[op_deck.leader];
 
