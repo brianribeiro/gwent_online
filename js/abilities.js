@@ -32,15 +32,23 @@ var ability_dict = {
 	horn: {
 		name: "Corneta do Comandante",
 		description: "Duplica a força de todas as Cartas de Unidade nessa fileira. Limite de 1 por fileira.",
-		placed: async card => await card.animate("horn")
+		placed: async card => {
+			if (card.isSpecial()) {
+				sfx.play("hability_horn");
+				await sleep(1250);
+			} else await card.animate("horn");
+		}
 	},
 	mardroeme: {
 		name: "Mardroeme",
 		description: "Ativa a transformação de todas as cartas de berserker que estiverem na mesma fileira.",
 		placed: async (card, row) => {
-			await card.animate("mardroeme");
-			let berserkers = row.findCards(c => c.abilities.includes("berserker"));
-			await Promise.all(berserkers.map(async c => await ability_dict["berserker"].placed(c, row)));
+			sfx.play("hability_mardroeme");
+			const berserkers = row.findCards(c => c.abilities.includes("berserker"));
+			await Promise.all([
+				sleep(2000),
+				...berserkers.map(c => ability_dict.berserker.placed(c, row))
+			]);
 		}
 	},
 	berserker: {
@@ -58,7 +66,10 @@ var ability_dict = {
 			} else {
 				cardId = 225;
 			}
-			await row.addCard(new Card(card_dict[cardId], card.holder));
+			const transformed = new Card(card_dict[cardId], card.holder);
+			row.placeCard(transformed);
+			sfx.play("hability_berserker");
+			await Promise.all([row.resolvePlacement(transformed), sleep(2300)]);
 		}
 	},
 	scorch: {
@@ -201,27 +212,30 @@ var ability_dict = {
 	},
 	avenger: {
 		name: "Invocar Vingador",
-		description: "Quando essa carta é enviada do campo de batalha para o descarte, ela invoca uma nova poderosa Carta de Unidade para tomar seu lugar.",
+		description: "Ao ser enviada do campo de batalha para o descarte, invoca no início da próxima rodada uma nova poderosa Carta de Unidade para tomar seu lugar.",
 		discarded: async (card) => {
-			sfx.play("hability_avenger_cow");
-			let bdf = new Card(card_dict[14], card.holder);
-			bdf.removed.push(() => setTimeout(() => {
-				if (bdf.holder.grave.cards.includes(bdf)) bdf.holder.grave.removeCard(bdf);
-			},1001));
-			await board.addCardToRow(bdf, "close", card.holder);
+			game.pendingAvengers.push(async () => {
+				sfx.play("hability_avenger_cow");
+				let bdf = new Card(card_dict[14], card.holder);
+				bdf.removed.push(() => setTimeout(() => {
+					if (bdf.holder.grave.cards.includes(bdf)) bdf.holder.grave.removeCard(bdf);
+				},1001));
+				await board.addCardToRow(bdf, "close", card.holder);
+			});
 		},
 		weight: () => 50
 	},
 	avenger_kambi: {
 		name: "Invocar Vingador",
-		description: "Quando essa carta é enviada do campo de batalha para o descarte, ela invoca uma nova poderosa Carta de Unidade para tomar seu lugar.",
+		description: "Ao ser enviada do campo de batalha para o descarte, invoca no início da próxima rodada uma nova poderosa Carta de Unidade para tomar seu lugar.",
 		discarded: async card => {
-			sfx.play("hability_avenger_kambi");
-			let bdf = new Card(card_dict[214], card.holder);
-			bdf.removed.push(() => setTimeout(() => {
-				if (bdf.holder.grave.cards.includes(bdf)) bdf.holder.grave.removeCard(bdf);
-			},1001));
-			await board.addCardToRow(bdf, "close", card.holder);
+			game.pendingAvengers.push(async () => {
+				let bdf = new Card(card_dict[214], card.holder);
+				bdf.removed.push(() => setTimeout(() => {
+					if (bdf.holder.grave.cards.includes(bdf)) bdf.holder.grave.removeCard(bdf);
+				},1001));
+				await board.addCardToRow(bdf, "close", card.holder);
+			});
 		},
 		weight: () => 50
 	},
@@ -451,6 +465,7 @@ var ability_dict = {
 		activated: async card => {
 			await Promise.all([card.holder, card.holder.opponent()].flatMap(player =>
 				player.grave.cards.slice().map(c => board.toDeck(c, player.grave))));
+			await sleep(board.decoyCooldown);
 		},
 		weight: (card, ai, max, data) => {
 			if( game.roundCount < 2)

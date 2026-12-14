@@ -58,10 +58,7 @@ var factions = {
 			const recovered = player.grave.findCardsRandom(c => c.isUnit() && !c.recoveryReserved, 2);
 			recovered.forEach(card => { card.recoveryReserved = true; });
 			try {
-				for (const card of recovered) {
-					delete card.recoveryReserved;
-					await board.revive(card, player.grave);
-				}
+				await board.reviveMany(recovered, player.grave);
 			} finally {
 				recovered.forEach(card => { delete card.recoveryReserved; });
 			}

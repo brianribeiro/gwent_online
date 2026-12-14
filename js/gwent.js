@@ -3,7 +3,7 @@
 
 
 const sfx = {
-	files: new Set(["buy_card", "buy_hero", "card_carousel_common", "card_carousel_hero", "card_close", "card_hero", "card_ranged", "card_siege", "change_card_carousel", "change_card_deck_add", "change_card_deck_remove", "change_leader", "coin_first", "coin_second", "game_end_defeat", "game_end_victory", "hability_avenger_cow", "hability_avenger_kambi", "turn_draw", "game_end_draw", "hability_bond", "hability_clear", "hability_decoy", "hability_fog", "hability_frost", "hability_horn", "hability_leader", "hability_mardroeme", "hability_medic", "hability_morale", "hability_muster", "hability_rain", "hability_scorch", "hability_spy", "open_board", "select_card", "select_carousel", "turn_defeat", "turn_end", "turn_first_turn", "turn_opponent", "turn_player", "turn_victory"]),
+	files: new Set(["buy_card", "buy_hero", "card_carousel_common", "card_carousel_hero", "card_close", "card_hero", "card_ranged", "card_siege", "change_card_carousel", "change_card_deck_add", "change_card_deck_remove", "change_leader", "coin_first", "coin_second", "game_end_defeat", "game_end_victory", "hability_avenger_cow", "hability_berserker", "hability_crach", "turn_draw", "game_end_draw", "hability_bond", "hability_clear", "hability_decoy", "hability_fog", "hability_frost", "hability_horn", "hability_leader", "hability_mardroeme", "hability_medic", "hability_morale", "hability_muster", "hability_rain", "hability_scorch", "hability_spy", "open_board", "select_card", "select_carousel", "turn_defeat", "turn_end", "turn_first_turn", "turn_opponent", "turn_player", "turn_victory"]),
 	active: new Set(),
 	play(name) {
 		if (!this.files.has(name)) return;
@@ -1256,6 +1256,11 @@ class Row extends CardContainer {
 	
 	// Override
 	async addCard(card) {
+		this.placeCard(card);
+		await this.resolvePlacement(card);
+	}
+
+	placeCard(card) {
 		if (card.isSpecial()) {
 			this.special = card;
 			this.elem_special.appendChild(card.elem);
@@ -1264,21 +1269,27 @@ class Row extends CardContainer {
 			this.addCardElement(card, index);
 			this.resize();
 		}
+		if (!card.abilities.includes("decoy")) {
+			this.pendingScore.add(card);
+			if (card.abilities.includes("morale")) this.pendingMorale.add(card);
+		}
+	}
+
+	async resolvePlacement(card) {
 		const {abilities, hero} = card;
 		const spy = abilities.includes("spy");
 		const morale = abilities.includes("morale");
 		const decoy = abilities.includes("decoy");
 		if (hero) sfx.play("card_hero");
-		else if (!decoy && !spy && card.name !== "Commander's Horn") {
+		else if (!card.isSpecial() && !decoy && !spy) {
 			const rowName = ["siege","ranged","close","close","ranged","siege"][board.row.indexOf(this)];
 			if (rowName) sfx.play("card_" + rowName);
 		}
 		card.elem.classList.add("noclick");
 		if (decoy) return;
 
-		this.pendingScore.add(card);
-		if (morale) this.pendingMorale.add(card);
-		const placementDelay = sleep(hero ? 1600 : 750);
+		const immediateEffect = card.isSpecial() || abilities.includes("mardroeme") || abilities.includes("berserker");
+		const placementDelay = immediateEffect ? Promise.resolve() : sleep(hero ? 1600 : 750);
 		const score = async () => {
 			await placementDelay;
 			if (hero && morale) return;
@@ -1288,7 +1299,7 @@ class Row extends CardContainer {
 			}
 		};
 		const effects = async () => {
-			if (!spy && !abilities.includes("horn")) await placementDelay;
+			if (immediateEffect || (!spy && !abilities.includes("horn"))) await placementDelay;
 			for (const effect of card.placed) await effect(card, this);
 			if (morale) this.finishMorale(card);
 		};
@@ -1622,6 +1633,8 @@ class Board {
 		} finally { for (const v of visuals) v.clone.remove(); }
 	}
 
+	get decoyCooldown() { return 2100; }
+
 	async swapDecoy(card, target, row) {
 		const hand = card.holder.hand;
 		sfx.play("hability_decoy");
@@ -1629,7 +1642,7 @@ class Board {
 			this.moveTo(card, row, hand, 300, target.elem),
 			this.toHands([{card: target, source: row, hand}], {duration: 300})
 		]);
-		await sleep(2100);
+		await sleep(this.decoyCooldown);
 	}
 
 	// Sends and translates a card from the source to Weather
@@ -1648,6 +1661,22 @@ class Board {
 		const row = card.row === "agile" ? "close" : card.row;
 		if (!grave || grave.cards.includes(card))
 			await this.moveTo(card, row, grave, duration);
+	}
+
+	// Travel together, place every selected card, then resolve interactive effects in order.
+	async reviveMany(cards, grave, duration = 499) {
+		const entries = cards.filter(card => grave.cards.includes(card)).map(card => ({
+			card, row: this.getRow(card, card.row === "agile" ? "close" : card.row)
+		}));
+		await Promise.all(entries.map(({card, row}) => translateTo(card, grave, row, duration)));
+		for (const {card, row} of entries) {
+			grave.removeCard(card);
+			row.placeCard(card);
+		}
+		for (const {card} of entries) delete card.recoveryReserved;
+		for (const {card, row} of entries) {
+			if (row.cards.includes(card) || row.special === card) await row.resolvePlacement(card);
+		}
 	}
 
 	// Sends and translates a card from the source to a specified row name or CardContainer
@@ -1715,6 +1744,7 @@ class Game {
 		
 		this.gameStart = [];
 		this.roundStart = [];
+		this.pendingAvengers = [];
 		this.roundEnd = [];
 		this.turnStart = [];
 		this.turnEnd = [];
@@ -1761,6 +1791,7 @@ class Game {
 	// Sets initializes player abilities, player hands and redraw
 	async startGame() {
 		ui.toggleMusic_elem.classList.remove("music-customization");
+		ui.selectMusicPlaylist([player_me, player_op].some(p => p.deck.faction === "skellige") ? "bloodWine" : "standard");
 		this.initPlayers(player_me, player_op);
 		await Promise.all([
 			player_me.deck.drawMany(player_me.hand, 10, {silent: true}),
@@ -1800,6 +1831,8 @@ class Game {
 	async startRound(){
 		this.roundCount++;
 		this.currPlayer = (this.roundCount%2 === 0) ? this.firstPlayer : this.firstPlayer.opponent();
+		const avengers = this.pendingAvengers.splice(0);
+		for (const summon of avengers) await summon();
 		await this.runEffects(this.roundStart);
 		
 		if ( !player_me.canPlay() )
@@ -2156,11 +2189,20 @@ class UI {
 			"The Nightingale.mp3",
 			"Unreleased Gwent Track.mp3"
 		];
-		// Shuffle once per page load. Each cycle uses the same order.
-		for (let i = this.musicTracks.length - 1; i > 0; --i) {
-			const j = randomInt(i + 1);
-			[this.musicTracks[i], this.musicTracks[j]] = [this.musicTracks[j], this.musicTracks[i]];
+		this.musicPlaylists = {
+			standard: {folder: "sound/musics/", tracks: this.musicTracks, index: 0},
+			bloodWine: {folder: "sound/musics/Blood & Wine/", tracks: [
+				"Gwent Music #2.mp3", "Gwent Music #3.mp3", "Gwent Music #4.mp3",
+				"The Mandragora.mp3", "The Musty Scent Of Fresh Pate.mp3"
+			], index: 0}
+		};
+		for (const playlist of Object.values(this.musicPlaylists)) {
+			for (let i = playlist.tracks.length - 1; i > 0; --i) {
+				const j = randomInt(i + 1);
+				[playlist.tracks[i], playlist.tracks[j]] = [playlist.tracks[j], playlist.tracks[i]];
+			}
 		}
+		this.musicPlaylist = this.requestedMusicPlaylist = "standard";
 		this.musicIndex = 0;
 		this.musicEnabled = false;
 		this.musicRequest = 0;
@@ -2180,13 +2222,28 @@ class UI {
 	}
 	
 	loadMusicTrack() {
-		this.music.src = "sound/musics/" + encodeURIComponent(this.musicTracks[this.musicIndex]);
+		const playlist = this.musicPlaylists[this.musicPlaylist];
+		this.musicTracks = playlist.tracks;
+		this.musicIndex = playlist.index;
+		this.music.src = playlist.folder + encodeURIComponent(this.musicTracks[this.musicIndex]);
 	}
 
 	nextMusicTrack() {
-		this.musicIndex = (this.musicIndex + 1) % this.musicTracks.length;
+		const previous = this.musicPlaylists[this.musicPlaylist];
+		previous.index = (previous.index + 1) % previous.tracks.length;
+		this.musicPlaylist = this.requestedMusicPlaylist;
 		this.loadMusicTrack();
-		this.playMusic();
+		if (this.musicEnabled) this.playMusic();
+	}
+
+	selectMusicPlaylist(name) {
+		if (!this.musicPlaylists[name]) return;
+		this.requestedMusicPlaylist = name;
+		// An unstarted track can be replaced; a playing or paused track finishes first.
+		if (name !== this.musicPlaylist && this.music.paused && this.music.currentTime === 0) {
+			this.musicPlaylist = name;
+			this.loadMusicTrack();
+		}
 	}
 
 	updateMusicButton() {
@@ -2283,7 +2340,7 @@ class UI {
 	}
 	
 	async abilityPreview(card) {
-		sfx.play("hability_leader");
+		sfx.play(card.abilities.includes("crach_an_craite") ? "hability_crach" : "hability_leader");
 		this.showPreviewVisuals(card);
 		await sleep(1250);
 		this.hidePreview();
